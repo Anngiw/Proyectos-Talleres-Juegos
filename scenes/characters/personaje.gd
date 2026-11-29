@@ -44,6 +44,7 @@ signal reaparecio_en_baliza(pos: Vector3)
 
 @onready var audio_pasos: AudioStreamPlayer3D = $paso if has_node("paso") else null
 @onready var audio_salto: AudioStreamPlayer3D = $salto if has_node("salto") else null
+@onready var audio_muerte: AudioStreamPlayer3D = $muerte if has_node("muerte") else null
 var _tiempo_paso: float = 0.0
 @export var intervalo_caminar: float = 0.5
 @export var intervalo_correr: float = 0.28
@@ -102,7 +103,6 @@ func _montar_esfera_radar() -> void:
 	if not is_inside_tree():
 		return
 	if not ResourceLoader.exists(RUTA_SCRIPT_ESFERA):
-		print("[radar_esfera] No se encontró el script en: ", RUTA_SCRIPT_ESFERA)
 		return
 	var script_esfera: Script = load(RUTA_SCRIPT_ESFERA) as Script
 	if script_esfera == null:
@@ -187,20 +187,22 @@ func _llamar_si_coincide(obj: Object, metodo: String, args: Array = []) -> bool:
 	return false
 
 
-func _notificar_derrota() -> void:
+func _notificar_derrota(motivo: String = "Te quedaste sin vidas") -> void:
 	var juego := get_tree().get_first_node_in_group("juego")
 	if juego == null and get_parent() and get_parent().has_node("Juego"):
 		juego = get_parent().get_node("Juego")
 	if juego:
-		if not _llamar_si_coincide(juego, "perder", []):
-			if not _llamar_si_coincide(juego, "fin_juego", [false]):
-				_llamar_si_coincide(juego, "game_over", [])
+		if not _llamar_si_coincide(juego, "terminar", [false, motivo]):
+			if not _llamar_si_coincide(juego, "perder", [motivo]):
+				if not _llamar_si_coincide(juego, "fin_juego", [false, motivo]):
+					_llamar_si_coincide(juego, "game_over", [motivo])
 
 	var pantallas := get_tree().root.find_child("Pantallas", true, false)
 	if pantallas:
-		if not _llamar_si_coincide(pantallas, "mostrar_derrota", []):
-			if not _llamar_si_coincide(pantallas, "derrota", []):
-				_llamar_si_coincide(pantallas, "perder", [])
+		if not _llamar_si_coincide(pantallas, "_on_terminado", [false, motivo]):
+			if not _llamar_si_coincide(pantallas, "mostrar_derrota", [motivo]):
+				if not _llamar_si_coincide(pantallas, "derrota", [motivo]):
+					_llamar_si_coincide(pantallas, "perder", [motivo])
 
 
 func _ubicar_en_baliza_inicial() -> void:
@@ -362,9 +364,6 @@ func _physics_process(delta):
 	else:
 		_tiempo_paso = intervalo_caminar
 
-	# --- Esqueleto viejo borrado Control de Animaciones ----------------------------------------------
-	#_________________
-
 	move_and_slide()
 	var antes = estado
 	estado = elegir_estado()
@@ -380,20 +379,82 @@ func _physics_process(delta):
 
 func golpear(desde: Vector3) -> void:
 	golpeado.emit()
-	morir(desde)
+	var nodo_vidas := _obtener_nodo_vidas()
+	if nodo_vidas != null and nodo_vidas.has_method("registrar_golpe"):
+		nodo_vidas.call("registrar_golpe", desde)
+	else:
+		morir(desde)
 
 
 func quitar_vida(desde: Vector3 = Vector3.ZERO) -> void:
-	morir(desde)
+	golpear(desde)
 
 
 func perder_vida(desde: Vector3 = Vector3.ZERO) -> void:
-	morir(desde)
+	golpear(desde)
 
 
 func recibir_daño(_cantidad: float = 1.0, desde: Vector3 = Vector3.ZERO) -> void:
-	golpeado.emit()
-	morir(desde)
+	golpear(desde)
+
+
+func aplicar_efecto_golpe(desde: Vector3 = Vector3.ZERO, es_ultimo_golpe: bool = false) -> void:
+	if not is_inside_tree():
+		return
+	_muriendo = true
+	_emitio_repelido = false
+	_id_muerte += 1
+	_t_muerte_restante = duracion_muerte_video
+	_fase_dano = 0.0
+
+	if audio_muerte and audio_muerte.stream:
+		audio_muerte.pitch_scale = randf_range(0.95, 1.05)
+		audio_muerte.play()
+
+	control_activo = false
+	multiplicador = 0.0
+	avance = Vector3.ZERO
+	accion = ""
+	estado = Estado.MUERTO
+	ruido = RUIDO[estado]
+
+	collision_layer = 0
+	collision_mask = _mascara_original
+
+	var dir_atras := Vector3.ZERO
+	if desde != Vector3.ZERO:
+		dir_atras = Vector3(global_position.x - desde.x, 0.0, global_position.z - desde.z)
+	if dir_atras.length_squared() < 0.001:
+		dir_atras = -global_transform.basis.z
+	dir_atras = dir_atras.normalized()
+
+	empuje = dir_atras * fuerza_lanzar_atras
+	velocity = Vector3(empuje.x, impulso_lanzar_arriba, empuje.z)
+
+	_aplicar_destello_blanco(true)
+	animar()
+
+	if es_ultimo_golpe:
+		_resolver_muerte_video(_id_muerte)
+
+
+func finalizar_golpe_y_animar() -> void:
+	_muriendo = false
+	_t_muerte_restante = 0.0
+	_fase_dano = 0.0
+	empuje = Vector3.ZERO
+	accion = ""
+	multiplicador = 1.0
+	control_activo = true
+	collision_layer = _capa_original
+	collision_mask = _mascara_original
+	_aplicar_destello_blanco(false)
+	if has_node("Modelo"):
+		$Modelo.visible = true
+	estado = elegir_estado()
+	ruido = RUIDO[estado]
+	animar()
+	reaparecio_en_baliza.emit(global_position)
 
 
 func morir(desde: Vector3 = Vector3.ZERO) -> void:
@@ -405,6 +466,10 @@ func morir(desde: Vector3 = Vector3.ZERO) -> void:
 	var token_actual := _id_muerte
 	_t_muerte_restante = duracion_muerte_video
 	_fase_dano = 0.0
+
+	if audio_muerte and audio_muerte.stream and not audio_muerte.playing:
+		audio_muerte.pitch_scale = randf_range(0.95, 1.05)
+		audio_muerte.play()
 
 	vidas = maxi(0, vidas - 1)
 	var nodo_vidas := _obtener_nodo_vidas()

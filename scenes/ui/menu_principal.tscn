@@ -55,8 +55,7 @@ text = "Nivel 1"
 [node name="BotonNivel2" type="Button" parent="Centro/Caja" unique_id=1190159339]
 custom_minimum_size = Vector2(320, 52)
 layout_mode = 2
-disabled = true
-text = "Nivel 2 (próximamente)"
+text = "Nivel 2"
 
 [node name="BotonNivel3" type="Button" parent="Centro/Caja" unique_id=132948539]
 custom_minimum_size = Vector2(320, 52)

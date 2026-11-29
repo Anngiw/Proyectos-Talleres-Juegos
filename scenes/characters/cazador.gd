@@ -17,7 +17,6 @@ enum Estado { PATRULLAR, ESPERAR, PERSEGUIR, ATACAR, BUSCAR }
 @export var cantidad_puntos_exploracion: int = 8
 @export var detectar_siempre_en_rango: bool = true
 
-# Ruta por defecto individual si no hay marcadores propios
 @export var ruta: Array[Vector3] = [
 	Vector3.ZERO,
 	Vector3(14, 0, 0),
@@ -44,8 +43,6 @@ var _pos_inicial = Vector3.ZERO
 @onready var anim = $Modelo/AnimationPlayer
 @onready var vision = $Vision
 @onready var luz_corporal = $LuzCorporal if has_node("LuzCorporal") else null
-
-# Referencia exacta al nodo "laser" en minúsculas tal como está en Cazador_2.tscn
 @onready var laser = $laser if has_node("laser") else ($Laser if has_node("Laser") else null)
 
 
@@ -55,14 +52,12 @@ func _ready():
 
 	_construir_ruta_individual()
 
-	# 1. Luz corporal PERMANENTE: Siempre activa para iluminar el cuerpo
 	if luz_corporal:
 		luz_corporal.visible = true
 		luz_corporal.light_color = Color(1.0, 0.9, 0.9)
 		luz_corporal.omni_range = 4.0
 		luz_corporal.light_energy = 2.0
 
-	# 2. APAGADO INICIAL ESTRICTO: El láser arranca completamente apagado
 	if laser:
 		laser.visible = false
 		laser.light_energy = 0.0
@@ -71,25 +66,20 @@ func _ready():
 func _construir_ruta_individual() -> void:
 	puntos.clear()
 
-	# 1) Si existe un grupo exclusivo para este cazador (ej: puntos_patrulla_Cazador1)
 	var grupo_propio: String = "puntos_patrulla_%s" % name
 	var marcadores_propios := get_tree().get_nodes_in_group(grupo_propio)
 	if not marcadores_propios.is_empty():
 		for m in marcadores_propios:
 			if m is Node3D:
 				puntos.append(m.global_position)
-		print(name, " -> Ruta propia cargada (", puntos.size(), " puntos).")
 		return
 
-	# 2) Si tiene nodos Marker3D hijos directos
 	for hijo in get_children():
 		if hijo is Marker3D:
 			puntos.append(hijo.global_position)
 	if not puntos.is_empty():
-		print(name, " -> Ruta desde hijos cargada (", puntos.size(), " puntos).")
 		return
 
-	# 3) Ruta individual distribuida por el mapa usando semilla única por cazador
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%s_%s" % [name, str(_pos_inicial)])
 
@@ -111,7 +101,6 @@ func _construir_ruta_individual() -> void:
 			var rotado: Vector3 = d.rotated(Vector3.UP, rng.randf_range(0.0, TAU))
 			puntos.append(Vector3(_pos_inicial.x + rotado.x, _pos_inicial.y, _pos_inicial.z + rotado.z))
 
-	# Añade puntos de exploración amplios para recorrer distintas zonas del mapa
 	var extra: int = maxi(4, cantidad_puntos_exploracion)
 	for i in range(extra):
 		var angulo: float = (TAU * float(i) / float(extra)) + rng.randf_range(-0.35, 0.35)
@@ -121,7 +110,6 @@ func _construir_ruta_individual() -> void:
 		puntos.append(Vector3(px, _pos_inicial.y, pz))
 
 	indice = rng.randi_range(0, maxi(0, puntos.size() - 1))
-	print(name, " -> Ruta individual generada con ", puntos.size(), " puntos.")
 
 
 func _preparar_punto_busqueda() -> void:
@@ -132,7 +120,6 @@ func _preparar_punto_busqueda() -> void:
 
 
 func _physics_process(delta):
-	# Aplicar gravedad si no está en el suelo
 	if not is_on_floor():
 		velocity.y -= 12.0 * delta
 
@@ -148,7 +135,6 @@ func _physics_process(delta):
 			move_and_slide()
 			return
 
-	# 1. MEDIR (Distancia, detección 360° incluyendo espaldas y balizas seguras)
 	var d = distancia_a(jugador.global_position)
 	var en_baliza = esta_en_baliza_segura(jugador.global_position)
 	var ve = lo_ve() and not en_baliza
@@ -160,7 +146,6 @@ func _physics_process(delta):
 			if vh.length() > 0.2:
 				_dir_ultimo_visto = vh.normalized()
 
-	# 2. DECIDIR ESTADO
 	var nuevo = decidir(d, ve, en_baliza)
 	if nuevo != estado:
 		estado = nuevo
@@ -169,14 +154,11 @@ func _physics_process(delta):
 			_reloj_ataque = retraso_ataque
 		elif estado == Estado.BUSCAR:
 			_preparar_punto_busqueda()
-		print(name, " -> Estado: ", Estado.keys()[estado])
 
-	# 3. CONTROL ESTRICTO DE LUCES
 	if luz_corporal:
-		luz_corporal.visible = true # La luz del cuerpo nunca se apaga
+		luz_corporal.visible = true
 
 	if laser:
-		# ÚNICA CONDICIÓN DE ACTIVACIÓN: El láser se enciende en rojo SOLO si está persiguiendo o atacando
 		if estado == Estado.PERSEGUIR or estado == Estado.ATACAR:
 			laser.visible = true
 			if laser is OmniLight3D:
@@ -184,11 +166,9 @@ func _physics_process(delta):
 			laser.light_color = Color(1.0, 0.0, 0.0)
 			laser.light_energy = 8.0
 		else:
-			# APAGADO ABSOLUTO: Si patrulla, espera o busca, el láser se desactiva por completo
 			laser.visible = false
 			laser.light_energy = 0.0
 
-	# 4. ACTUAR SEGÚN EL ESTADO
 	match estado:
 		Estado.PATRULLAR:
 			patrullar()
@@ -218,7 +198,6 @@ func _physics_process(delta):
 					if anim_jugador.current_animation != "Death":
 						anim_jugador.play("Death")
 		Estado.BUSCAR:
-			# Avanza una sola vez hacia el punto fijo de búsqueda y luego frena para inspeccionar
 			if distancia_a(_punto_busqueda_fijo) > 0.9:
 				ir_a(_punto_busqueda_fijo, rapidez * 0.95, false)
 			else:
@@ -241,7 +220,6 @@ func _calcular_objetivo_persecucion(d: float, vel_mov: float) -> Vector3:
 
 
 func decidir(d, ve, en_baliza):
-	# Si entra a baliza, deja de ver al jugador o se sale del rango de visión -> Termina la persecución al instante
 	if en_baliza or not ve or d > rango_vision:
 		if estado == Estado.PERSEGUIR or estado == Estado.ATACAR:
 			busca = tiempo_busqueda
@@ -268,7 +246,6 @@ func lo_ve():
 	if dist > rango_vision:
 		return false
 
-	# Capta al personaje en 360° (incluyendo espaldas) dentro del rango de visión
 	if detectar_siempre_en_rango:
 		return true
 
@@ -315,7 +292,6 @@ func patrullar():
 	ir_a(destino, rapidez, false)
 
 
-# Solo detecta colisión con cuerpos fijos (StaticBody3D), nunca con el jugador.
 func _obtener_normal_obstaculo_fijo() -> Vector3:
 	for i in range(get_slide_collision_count()):
 		var col := get_slide_collision(i)
@@ -337,7 +313,6 @@ func ir_a(destino, vel_mov = rapidez, corriendo = false):
 	if hacia.length() > 0.25:
 		var dir: Vector3 = hacia.normalized()
 
-		# Esquivar únicamente objetos fijos (StaticBody3D) con dirección estable para evitar temblores
 		if is_on_wall() and _tiempo_evasion <= 0.0:
 			var normal_fija := _obtener_normal_obstaculo_fijo()
 			if normal_fija != Vector3.ZERO:

@@ -54,6 +54,12 @@ custom_minimum_size = Vector2(320, 52)
 layout_mode = 2
 text = "Continuar (P)"
 
+[node name="BotonSiguiente" type="Button" parent="Panel/Centro/Caja"]
+visible = false
+custom_minimum_size = Vector2(320, 52)
+layout_mode = 2
+text = "Siguiente nivel"
+
 [node name="BotonReiniciar" type="Button" parent="Panel/Centro/Caja"]
 custom_minimum_size = Vector2(320, 52)
 layout_mode = 2

@@ -1,0 +1,37 @@
+[gd_scene format=3 uid="uid://bk2asb7l01cpt"]
+
+[ext_resource type="Script" uid="uid://d2yrr5f02qmx0" path="res://scenes/characters/dragon_cazador.gd" id="1_dragon"]
+[ext_resource type="PackedScene" uid="uid://bqdorx1r5tte8" path="res://assets/characters/Flying/glTF/Dragon_Evolved.gltf" id="2_modelo"]
+[ext_resource type="AudioStream" uid="uid://c383al41jlgpm" path="res://assets/dragon/grito_dragon.wav" id="3_4seif"]
+[ext_resource type="AudioStream" uid="uid://7bdff4xdohlp" path="res://assets/dragon/aleteo.wav" id="4_aleteo"]
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_dragon"]
+radius = 0.8
+
+[node name="DragonCazador" type="CharacterBody3D" unique_id=1119299226]
+collision_layer = 0
+motion_mode = 1
+script = ExtResource("1_dragon")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1961526748]
+shape = SubResource("SphereShape3D_dragon")
+
+[node name="Modelo" type="Node3D" parent="." unique_id=2111393388]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 0, 0)
+
+[node name="Inclinacion" type="Node3D" parent="Modelo" unique_id=2001232555]
+
+[node name="Dragon" parent="Modelo/Inclinacion" unique_id=191901845 instance=ExtResource("2_modelo")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.4, 0.25)
+
+[node name="Grito" type="AudioStreamPlayer3D" parent="." unique_id=1426727647]
+stream = ExtResource("3_4seif")
+volume_db = -3.0
+unit_size = 12.0
+max_distance = 60.0
+
+[node name="Aleteo" type="AudioStreamPlayer3D" parent="." unique_id=1307921049]
+stream = ExtResource("4_aleteo")
+volume_db = -6.0
+unit_size = 8.0
+max_distance = 40.0

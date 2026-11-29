@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://dsekghbdni5lb"]
+
+[ext_resource type="Script" uid="uid://gb1f6ingla2f" path="res://scenes/characters/lodo_cazador.gd" id="1_lodo"]
+
+[node name="LodoCazador" type="Node3D" unique_id=442507039]
+script = ExtResource("1_lodo")
