@@ -131,7 +131,7 @@ func _construir_hud() -> void:
 
 	_lbl_texto = Label.new()
 	_lbl_texto.name = "TextoBrujula"
-	_lbl_texto.text = "Reliquia lejo"
+	_lbl_texto.text = "Reliquia lejos"
 	_lbl_texto.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_lbl_texto.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_lbl_texto.add_theme_font_size_override("font_size", tamano_letra)
@@ -291,7 +291,7 @@ func _calcular_angulo_hacia_reliquia(jug: Node3D, reliquia: Node3D) -> float:
 		if vp_cam != null:
 			yaw_ref = vp_cam.global_rotation.y
 
-	var dir_rot := dir_mundo.rotated(-yaw_ref)
+	var dir_rot := dir_mundo.rotated(yaw_ref)
 	return atan2(dir_rot.x, -dir_rot.y)
 
 
@@ -370,7 +370,7 @@ func _process(delta: float) -> void:
 		if esta_cerca:
 			_lbl_texto.text = "Reliquia cerca"
 		else:
-			_lbl_texto.text = "Reliquia lejo"
+			_lbl_texto.text = "Reliquia lejos"
 
 		var col_lbl := _color_actual.lightened(0.28)
 		_lbl_texto.add_theme_color_override("font_color", col_lbl)
