@@ -16,7 +16,7 @@ const TEX_SOMBRA: Texture2D = preload("res://assets/dragon/sombra_dragon.png")
 
 @export_group("Radar y ataque")
 ## Radio (m) de la sombra en el suelo: solo persigue si la sombra cubre al personaje.
-@export var radio_sombra: float = 3.6
+@export var radio_sombra: float = 6.0
 @export var factor_persecucion: float = 1.45
 @export var tiempo_perdida: float = 0.65
 var rango_vision: float = 3.6
@@ -24,7 +24,7 @@ var rango_vision: float = 3.6
 @export var tiempo_alerta: float = 1.05
 @export var duracion_ataque: float = 0.6
 @export var retraso_golpe: float = 0.24
-@export var enfriamiento_picada: float = 1.5
+@export var enfriamiento_picada: float = 1.0
 @export var tiempo_busqueda: float = 5.0
 @export var duracion_max_picada: float = 3.1
 
@@ -39,6 +39,8 @@ var rango_vision: float = 3.6
 ## Radio amplio para recorrer todo el plano del nivel desde el punto inicial.
 @export var radio_patrulla: float = 45.0
 @export var radio_busqueda: float = 8.0
+## Probabilidad (0 a 1) de que el siguiente recorrido pase por encima del jugador.
+@export var probabilidad_sobrevolar_jugador: float = 0.6
 
 @export_group("Aspecto")
 @export var mostrar_radar: bool = false
@@ -550,8 +552,14 @@ func _nuevo_paseo() -> void:
 			candidato.y,
 			_home.z - sin(a) * r
 		)
+	if jugador != null and is_instance_valid(jugador) and randf() < probabilidad_sobrevolar_jugador:
+		candidato = Vector3(
+			jugador.global_position.x + randf_range(-10.0, 10.0),
+			nivel_suelo + altura_vuelo + randf_range(-2.0, 2.5),
+			jugador.global_position.z + randf_range(-10.0, 10.0)
+		)
 	_paseo_obj = candidato
-	_paseo_t = randf_range(10.0, 16.0)
+	_paseo_t = randf_range(6.0, 10.0)
 	_sentido_orbita = 1.0 if randf() < 0.5 else -1.0
 	_vel_obj_paseo = rapidez_patrulla * randf_range(0.9, 1.2)
 

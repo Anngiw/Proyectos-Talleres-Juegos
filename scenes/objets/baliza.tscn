@@ -4,7 +4,7 @@
 
 [sub_resource type="CylinderShape3D" id="CylinderShape3D_bal"]
 height = 2.0
-radius = 1.5
+radius = 4.0
 
 [sub_resource type="CylinderMesh" id="CylinderMesh_bal"]
 top_radius = 0.6
@@ -24,12 +24,44 @@ transparency = 1
 shading_mode = 0
 albedo_color = Color(0, 0.9608, 0.8314, 0.3)
 
+[sub_resource type="CylinderMesh" id="CylinderMesh_zona"]
+top_radius = 4.0
+bottom_radius = 4.0
+height = 0.04
+cap_top = true
+cap_bottom = false
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_zona"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(0, 0.9608, 0.8314, 0.14)
+
+[sub_resource type="TorusMesh" id="TorusMesh_aro"]
+inner_radius = 3.85
+outer_radius = 4.0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_aro"]
+shading_mode = 0
+albedo_color = Color(0, 0.9608, 0.8314, 1)
+
 [node name="Baliza" type="Area3D"]
 script = ExtResource("1_bal")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
 shape = SubResource("CylinderShape3D_bal")
+
+[node name="Zona" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, 0)
+mesh = SubResource("CylinderMesh_zona")
+surface_material_override/0 = SubResource("StandardMaterial3D_zona")
+cast_shadow = 0
+
+[node name="Aro" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0)
+mesh = SubResource("TorusMesh_aro")
+surface_material_override/0 = SubResource("StandardMaterial3D_aro")
+cast_shadow = 0
 
 [node name="Modelo" type="MeshInstance3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.15, 0)
@@ -44,5 +76,14 @@ surface_material_override/0 = SubResource("StandardMaterial3D_haz")
 [node name="Luz" type="OmniLight3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
 light_color = Color(0, 0.9608, 0.8314, 1)
-light_energy = 0.6
-omni_range = 8.0
+light_energy = 1.2
+omni_range = 10.0
+
+[node name="Letrero" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.2, 0)
+billboard = 1
+modulate = Color(0, 0.9608, 0.8314, 1)
+outline_modulate = Color(0.043, 0.075, 0.169, 1)
+text = "ZONA SEGURA"
+font_size = 56
+outline_size = 14
