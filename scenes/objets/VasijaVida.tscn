@@ -1,0 +1,64 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scenes/objets/vasija_vida.gd" id="1_vas"]
+[ext_resource type="PackedScene" path="res://scenes/objets/ElixirVida.tscn" id="2_eli"]
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_vas"]
+height = 1.1
+radius = 0.45
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_cuerpo"]
+top_radius = 0.38
+bottom_radius = 0.3
+height = 0.8
+radial_segments = 16
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_cuello"]
+top_radius = 0.2
+bottom_radius = 0.28
+height = 0.3
+radial_segments = 16
+
+[sub_resource type="TorusMesh" id="TorusMesh_sello"]
+inner_radius = 0.34
+outer_radius = 0.4
+rings = 16
+ring_segments = 8
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_arcilla"]
+albedo_color = Color(0.75, 0.4, 0.2, 1)
+roughness = 0.9
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_cuello"]
+albedo_color = Color(0.55, 0.28, 0.14, 1)
+roughness = 0.9
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_sello"]
+albedo_color = Color(1, 0.24, 0.43, 1)
+emission_enabled = true
+emission = Color(1, 0.24, 0.43, 1)
+emission_energy_multiplier = 1.5
+
+[node name="VasijaVida" type="StaticBody3D" groups=["rompible"]]
+script = ExtResource("1_vas")
+elixir_scene = ExtResource("2_eli")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, 0)
+shape = SubResource("CylinderShape3D_vas")
+
+[node name="Cuerpo" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 0)
+mesh = SubResource("CylinderMesh_cuerpo")
+surface_material_override/0 = SubResource("StandardMaterial3D_arcilla")
+
+[node name="Cuello" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, 0)
+mesh = SubResource("CylinderMesh_cuello")
+surface_material_override/0 = SubResource("StandardMaterial3D_cuello")
+
+[node name="Sello" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, 0)
+cast_shadow = 0
+mesh = SubResource("TorusMesh_sello")
+surface_material_override/0 = SubResource("StandardMaterial3D_sello")

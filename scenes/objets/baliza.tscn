@@ -1,34 +1,14 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://dukywmepf1dnk"]
 
-[ext_resource type="Script" path="res://scenes/objets/baliza.gd" id="1_bal"]
+[ext_resource type="Script" uid="uid://bid4rpc3fdjnv" path="res://scenes/objets/baliza.gd" id="1_bal"]
 
 [sub_resource type="CylinderShape3D" id="CylinderShape3D_bal"]
-height = 2.0
 radius = 4.0
-
-[sub_resource type="CylinderMesh" id="CylinderMesh_bal"]
-top_radius = 0.6
-bottom_radius = 0.9
-height = 0.3
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_bal"]
-albedo_color = Color(0.11, 0.145, 0.255, 1)
-
-[sub_resource type="CylinderMesh" id="CylinderMesh_haz"]
-top_radius = 0.2
-bottom_radius = 0.2
-height = 8.0
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_haz"]
-transparency = 1
-shading_mode = 0
-albedo_color = Color(0, 0.9608, 0.8314, 0.3)
 
 [sub_resource type="CylinderMesh" id="CylinderMesh_zona"]
 top_radius = 4.0
 bottom_radius = 4.0
 height = 0.04
-cap_top = true
 cap_bottom = false
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_zona"]
@@ -44,43 +24,170 @@ outer_radius = 4.0
 shading_mode = 0
 albedo_color = Color(0, 0.9608, 0.8314, 1)
 
-[node name="Baliza" type="Area3D"]
+[sub_resource type="BoxMesh" id="BoxMesh_base1"]
+size = Vector3(5, 0.2, 5)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_piedra"]
+albedo_color = Color(0.11, 0.145, 0.255, 1)
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="BoxMesh_base2"]
+size = Vector3(3.6, 0.2, 3.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_base3"]
+size = Vector3(2.4, 0.2, 2.4)
+
+[sub_resource type="BoxMesh" id="BoxMesh_pilar"]
+size = Vector3(0.4, 3.2, 0.4)
+
+[sub_resource type="BoxMesh" id="BoxMesh_travesano"]
+size = Vector3(3.2, 0.35, 0.5)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_obelisco"]
+top_radius = 0.12
+bottom_radius = 0.4
+height = 1.6
+radial_segments = 4
+rings = 1
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_obelisco"]
+albedo_color = Color(0.16, 0.2, 0.32, 1)
+metallic = 0.3
+roughness = 0.4
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_punta"]
+top_radius = 0.0
+bottom_radius = 0.12
+height = 0.25
+radial_segments = 4
+rings = 1
+
+[sub_resource type="SphereMesh" id="SphereMesh_nucleo"]
+radius = 0.3
+height = 0.9
+radial_segments = 4
+rings = 2
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_nucleo"]
+albedo_color = Color(0.35, 0.45, 0.55, 1)
+roughness = 0.2
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_base1"]
+size = Vector3(5, 0.2, 5)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_base2"]
+size = Vector3(3.6, 0.2, 3.6)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_base3"]
+size = Vector3(2.4, 0.2, 2.4)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_haz"]
+top_radius = 0.15
+bottom_radius = 0.15
+height = 8.0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_haz"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(0, 0.9608, 0.8314, 0.3)
+
+[node name="Baliza" type="Area3D" unique_id=1030639304]
 script = ExtResource("1_bal")
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=148341967]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
 shape = SubResource("CylinderShape3D_bal")
 
-[node name="Zona" type="MeshInstance3D" parent="."]
+[node name="Zona" type="MeshInstance3D" parent="." unique_id=1645965075]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, 0)
+cast_shadow = 0
 mesh = SubResource("CylinderMesh_zona")
 surface_material_override/0 = SubResource("StandardMaterial3D_zona")
-cast_shadow = 0
 
-[node name="Aro" type="MeshInstance3D" parent="."]
+[node name="Aro" type="MeshInstance3D" parent="." unique_id=602360390]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0)
+cast_shadow = 0
 mesh = SubResource("TorusMesh_aro")
 surface_material_override/0 = SubResource("StandardMaterial3D_aro")
-cast_shadow = 0
 
-[node name="Modelo" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.15, 0)
-mesh = SubResource("CylinderMesh_bal")
-surface_material_override/0 = SubResource("StandardMaterial3D_bal")
+[node name="Estructura" type="Node3D" parent="." unique_id=532056830]
 
-[node name="Haz" type="MeshInstance3D" parent="."]
+[node name="Base1" type="MeshInstance3D" parent="Estructura" unique_id=452713525]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0)
+mesh = SubResource("BoxMesh_base1")
+surface_material_override/0 = SubResource("StandardMaterial3D_piedra")
+
+[node name="Base2" type="MeshInstance3D" parent="Estructura" unique_id=1599382598]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+mesh = SubResource("BoxMesh_base2")
+surface_material_override/0 = SubResource("StandardMaterial3D_piedra")
+
+[node name="Base3" type="MeshInstance3D" parent="Estructura" unique_id=184889151]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+mesh = SubResource("BoxMesh_base3")
+surface_material_override/0 = SubResource("StandardMaterial3D_piedra")
+
+[node name="PilarIzq" type="MeshInstance3D" parent="Estructura" unique_id=2100522996]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.2, 2.2, 0)
+mesh = SubResource("BoxMesh_pilar")
+surface_material_override/0 = SubResource("StandardMaterial3D_piedra")
+
+[node name="PilarDer" type="MeshInstance3D" parent="Estructura" unique_id=1965607288]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.2, 2.2, 0)
+mesh = SubResource("BoxMesh_pilar")
+surface_material_override/0 = SubResource("StandardMaterial3D_piedra")
+
+[node name="Travesano" type="MeshInstance3D" parent="Estructura" unique_id=1777480164]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.975, 0)
+mesh = SubResource("BoxMesh_travesano")
+surface_material_override/0 = SubResource("StandardMaterial3D_piedra")
+
+[node name="Obelisco" type="MeshInstance3D" parent="Estructura" unique_id=71653450]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.4, 0)
+mesh = SubResource("CylinderMesh_obelisco")
+surface_material_override/0 = SubResource("StandardMaterial3D_obelisco")
+
+[node name="Punta" type="MeshInstance3D" parent="Estructura" unique_id=224117590]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.325, 0)
+mesh = SubResource("CylinderMesh_punta")
+surface_material_override/0 = SubResource("StandardMaterial3D_obelisco")
+
+[node name="Nucleo" type="MeshInstance3D" parent="Estructura" unique_id=1993495763]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 0)
+mesh = SubResource("SphereMesh_nucleo")
+surface_material_override/0 = SubResource("StandardMaterial3D_nucleo")
+
+[node name="SuelosSolidos" type="StaticBody3D" parent="." unique_id=1399488161]
+
+[node name="ColisionBase1" type="CollisionShape3D" parent="SuelosSolidos" unique_id=1446485538]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0)
+shape = SubResource("BoxShape3D_base1")
+
+[node name="ColisionBase2" type="CollisionShape3D" parent="SuelosSolidos" unique_id=671474516]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+shape = SubResource("BoxShape3D_base2")
+
+[node name="ColisionBase3" type="CollisionShape3D" parent="SuelosSolidos" unique_id=795501221]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+shape = SubResource("BoxShape3D_base3")
+
+[node name="PuntoRespawn" type="Marker3D" parent="." unique_id=1170424711]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 1.9)
+
+[node name="Haz" type="MeshInstance3D" parent="." unique_id=1360867559]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 0)
+cast_shadow = 0
 mesh = SubResource("CylinderMesh_haz")
 surface_material_override/0 = SubResource("StandardMaterial3D_haz")
 
-[node name="Luz" type="OmniLight3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
+[node name="Luz" type="OmniLight3D" parent="." unique_id=1509579345]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 0)
 light_color = Color(0, 0.9608, 0.8314, 1)
 light_energy = 1.2
 omni_range = 10.0
 
-[node name="Letrero" type="Label3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.2, 0)
+[node name="Letrero" type="Label3D" parent="." unique_id=1103587369]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.11891, 1.372688)
 billboard = 1
 modulate = Color(0, 0.9608, 0.8314, 1)
 outline_modulate = Color(0.043, 0.075, 0.169, 1)

@@ -17,17 +17,28 @@ signal reaparecio_en_baliza(pos: Vector3)
 @export var tiempo_arranque: float = 0.18
 @export var gravedad: float = 14.0
 @export var altura_salto: float = 2.5
+@export var margen_salto_caida: float = 0.35
 
 @export_group("Vidas y Baliza")
 @export var vidas_iniciales: int = 3
 @export var iniciar_en_baliza: bool = true
 @export var tiempo_invulnerable_respawn: float = 1.8
 @export var posicion_respaldo: Vector3 = Vector3.ZERO
+## Si el jugador cae por debajo de esta altura (Y), cuenta como muerte.
+@export var limite_caida: float = -40.0
 
 @export_group("Muerte (Daño, Titileo e Impulso)")
 @export var fuerza_lanzar_atras: float = 9.5
 @export var impulso_lanzar_arriba: float = 2.6
-@export var duracion_muerte_video: float = 0.55
+## Segundos desde que muere hasta que reaparece en la baliza (pantalla cerrandose).
+@export var duracion_muerte_video: float = 2.1
+@export_group("Pantalla de muerte (cierre de pelicula)")
+## Cuanto tarda el circulo en cerrarse hasta quedar todo negro (debe ser menor que duracion_muerte_video).
+@export var duracion_cierre_pantalla: float = 1.8
+## Cuanto tarda en abrirse de nuevo al reaparecer en la baliza.
+@export var duracion_abrir_pantalla: float = 0.9
+@export var color_rojo_muerte: Color = Color(0.62, 0.0, 0.04)
+@export_group("Muerte (Daño, Titileo e Impulso)")
 @export var energia_destello_inicial: float = 4.0
 @export var frecuencia_titileo_dano: float = 24.0
 
@@ -44,6 +55,7 @@ signal reaparecio_en_baliza(pos: Vector3)
 
 @onready var audio_pasos: AudioStreamPlayer3D = $paso if has_node("paso") else null
 @onready var audio_salto: AudioStreamPlayer3D = $salto if has_node("salto") else null
+@onready var audio_muerte: AudioStreamPlayer3D = $muerte if has_node("muerte") else null
 var _tiempo_paso: float = 0.0
 @export var intervalo_caminar: float = 0.5
 @export var intervalo_correr: float = 0.28
@@ -75,16 +87,25 @@ var _mat_destello: StandardMaterial3D = null
 var _ultima_accion := ""
 var _emitio_repelido := false
 var _radar_hud: Control = null
+var _punto_inicio := Vector3.ZERO  # donde reaparece si aun no activo ninguna baliza
+var _t_desde_suelo: float = 0.0
+var _capa_muerte: CanvasLayer = null
+var _velo_muerte: ColorRect = null
+var _mat_cierre: ShaderMaterial = null
+var _tween_cierre: Tween = null
+const GRUPO_BALIZA_ACTIVA := "baliza_activa"
 
 
 func _ready() -> void:
 	add_to_group("jugador")
+	floor_snap_length = 0.2
 	_preparar_input_daga()
 	call_deferred("_aviso_daga")
 	_capa_original = collision_layer
 	_mascara_original = collision_mask
 	if posicion_respaldo == Vector3.ZERO:
 		posicion_respaldo = global_position
+	_punto_inicio = posicion_respaldo
 
 	vidas = maxi(1, vidas_iniciales)
 	var nodo_vidas := _obtener_nodo_vidas()
@@ -211,6 +232,7 @@ func _ubicar_en_baliza_inicial() -> void:
 	var baliza_ini := _obtener_baliza_cercana()
 	if baliza_ini != Vector3.ZERO or _tiene_baliza_en_escena():
 		global_position = baliza_ini
+		_punto_inicio = baliza_ini
 		velocity = Vector3.ZERO
 		avance = Vector3.ZERO
 		empuje = Vector3.ZERO
@@ -226,6 +248,8 @@ func _tiene_baliza_en_escena() -> bool:
 	return false
 
 
+## SOLO para la colocacion inicial al empezar el nivel. Para reaparecer se usa
+## _obtener_punto_reaparicion(), que solo considera balizas ya activadas.
 func _obtener_baliza_cercana() -> Vector3:
 	var balizas := get_tree().get_nodes_in_group("balizas")
 	balizas.append_array(get_tree().get_nodes_in_group("zona_segura"))
@@ -233,10 +257,13 @@ func _obtener_baliza_cercana() -> Vector3:
 	var mejor_dist := INF
 	for b in balizas:
 		if b is Node3D and is_instance_valid(b):
-			var dist := global_position.distance_to(b.global_position)
+			var pos_b: Vector3 = b.global_position + Vector3(0.0, 0.5, 0.0)
+			if b.has_method("obtener_punto_reaparicion"):
+				pos_b = b.obtener_punto_reaparicion()
+			var dist := global_position.distance_to(pos_b)
 			if dist < mejor_dist:
 				mejor_dist = dist
-				mejor_pos = b.global_position + Vector3(0.0, 0.5, 0.0)
+				mejor_pos = pos_b
 	return mejor_pos
 
 
@@ -316,6 +343,12 @@ func _physics_process(delta):
 		_prueba()
 		return
 
+	# Cayo al vacio: cuenta como muerte (aunque este invulnerable).
+	if global_position.y < limite_caida:
+		invulnerable = 0.0
+		morir(Vector3.ZERO)
+		return
+
 	invulnerable = maxf(0.0, invulnerable - delta)
 	if has_node("Modelo") and invulnerable > 0.0:
 		$Modelo.visible = int(invulnerable * 10.0) % 2 == 0
@@ -324,11 +357,19 @@ func _physics_process(delta):
 
 	_actualizar_daga(delta)
 
-	# --- Gravedad y salto ----------------------------------------------------
-	if not is_on_floor():
+	# --- Gravedad y salto (con margen al caer y sin arrastre de piso) ------
+	if is_on_floor():
+		_t_desde_suelo = 0.0
+		if velocity.y < 0.0:
+			velocity.y = 0.0
+	else:
+		_t_desde_suelo += delta
 		velocity.y -= gravedad * delta
-	elif control_activo and Input.is_action_just_pressed("saltar"):
-		velocity.y = sqrt(2 * gravedad * altura_salto)
+
+	var puede_saltar := is_on_floor() or (_t_desde_suelo <= margen_salto_caida and velocity.y > -12.0)
+	if control_activo and puede_saltar and Input.is_action_just_pressed("saltar"):
+		_t_desde_suelo = margen_salto_caida + 1.0
+		velocity.y = sqrt(2.0 * gravedad * altura_salto)
 		salto_iniciado.emit(elixir_activo)
 		if audio_salto and audio_salto.stream:
 			audio_salto.play()
@@ -366,9 +407,6 @@ func _physics_process(delta):
 	else:
 		_tiempo_paso = intervalo_caminar
 
-	# --- Esqueleto viejo borrado Control de Animaciones ----------------------------------------------
-	#_________________
-
 	move_and_slide()
 	var antes = estado
 	estado = elegir_estado()
@@ -398,6 +436,32 @@ func perder_vida(desde: Vector3 = Vector3.ZERO) -> void:
 func recibir_daño(_cantidad: float = 1.0, desde: Vector3 = Vector3.ZERO) -> void:
 	golpeado.emit()
 	morir(desde)
+
+
+## Punto de reaparicion: SOLO la ultima baliza que el jugador activo.
+## Si todavia no activo ninguna, vuelve al punto de inicio del nivel.
+func _obtener_punto_reaparicion() -> Vector3:
+	var baliza := get_tree().get_first_node_in_group(GRUPO_BALIZA_ACTIVA)
+	if baliza != null and is_instance_valid(baliza) and baliza.has_method("obtener_punto_reaparicion"):
+		return baliza.obtener_punto_reaparicion()
+	return _punto_inicio
+
+
+## Suma vidas (sin pasar de vidas_iniciales). Devuelve true si recupero vida.
+func recuperar_vida(cantidad: int = 1) -> bool:
+	if cantidad <= 0 or _muriendo or _muerto_definitivo:
+		return false
+	if vidas >= vidas_iniciales:
+		return false
+	vidas = mini(vidas + cantidad, vidas_iniciales)
+	var nodo_vidas := _obtener_nodo_vidas()
+	if nodo_vidas != null:
+		if "vidas" in nodo_vidas:
+			nodo_vidas.vidas = vidas
+		if nodo_vidas.has_signal("vida_perdida"):
+			nodo_vidas.emit_signal("vida_perdida", vidas)
+	_notificar_hud_vidas()
+	return true
 
 
 func morir(desde: Vector3 = Vector3.ZERO) -> void:
@@ -440,6 +504,9 @@ func morir(desde: Vector3 = Vector3.ZERO) -> void:
 	velocity = Vector3(empuje.x, impulso_lanzar_arriba, empuje.z)
 
 	_aplicar_destello_blanco(true)
+	if audio_muerte and audio_muerte.stream:
+		audio_muerte.play()
+	_cerrar_pantalla_muerte()
 	animar()
 	_resolver_muerte_video(token_actual)
 
@@ -472,11 +539,12 @@ func _resolver_muerte_video(token_actual: int) -> void:
 		if has_node("Modelo"):
 			$Modelo.visible = false
 		_notificar_derrota()
+		_desvanecer_pantalla_derrota()
 		murio.emit()
 
 
 func _reaparecer_en_baliza() -> void:
-	var destino_respawn := _obtener_baliza_cercana()
+	var destino_respawn := _obtener_punto_reaparicion()
 	_muriendo = false
 	_t_muerte_restante = 0.0
 	_fase_dano = 0.0
@@ -490,6 +558,7 @@ func _reaparecer_en_baliza() -> void:
 	collision_layer = _capa_original
 	collision_mask = _mascara_original
 	invulnerable = tiempo_invulnerable_respawn
+	_t_desde_suelo = 0.0
 
 	_aplicar_destello_blanco(false)
 	if has_node("Modelo"):
@@ -498,7 +567,106 @@ func _reaparecer_en_baliza() -> void:
 	estado = elegir_estado()
 	ruido = RUIDO[estado]
 	animar()
+	_abrir_pantalla_muerte()
 	reaparecio_en_baliza.emit(destino_respawn)
+
+
+# ---------------------------------------------------------------------------
+# PANTALLA DE MUERTE: se cierra como un circulo de pelicula (rojo -> negro).
+# ---------------------------------------------------------------------------
+const SHADER_CIERRE := """
+shader_type canvas_item;
+uniform float cierre : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 rojo : source_color = vec4(0.62, 0.0, 0.04, 1.0);
+
+void fragment() {
+	float aspecto = SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x;
+	vec2 uv = UV - vec2(0.5);
+	uv.x *= aspecto;
+	float d = length(uv);
+	float max_r = length(vec2(0.5 * aspecto, 0.5));
+	float borde = 0.07;
+	float r = (max_r + borde + 0.05) * (1.0 - cierre);
+	float fuera = smoothstep(r - borde, r, d);
+	float aparece = smoothstep(0.0, 0.15, cierre);
+	float halo = smoothstep(r - 0.45, r, d) * (1.0 - fuera) * aparece;
+	float tinte = 0.38 * cierre;
+	float a = max(tinte, halo * 0.85);
+	a = mix(a, 1.0, fuera);
+	vec3 color = mix(rojo.rgb, vec3(0.0), fuera);
+	COLOR = vec4(color, a);
+}
+"""
+
+
+func _crear_pantalla_muerte() -> void:
+	if _velo_muerte != null and is_instance_valid(_velo_muerte):
+		return
+	_capa_muerte = CanvasLayer.new()
+	_capa_muerte.name = "CapaMuerte"
+	_capa_muerte.layer = 25
+	_capa_muerte.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_capa_muerte)
+
+	var sh := Shader.new()
+	sh.code = SHADER_CIERRE
+	_mat_cierre = ShaderMaterial.new()
+	_mat_cierre.shader = sh
+	_mat_cierre.set_shader_parameter("rojo", color_rojo_muerte)
+	_mat_cierre.set_shader_parameter("cierre", 0.0)
+
+	_velo_muerte = ColorRect.new()
+	_velo_muerte.name = "VeloMuerte"
+	_velo_muerte.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_velo_muerte.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_velo_muerte.material = _mat_cierre
+	_velo_muerte.visible = false
+	_capa_muerte.add_child(_velo_muerte)
+
+
+func _animar_cierre(desde: float, hasta: float, duracion: float) -> void:
+	if _tween_cierre and _tween_cierre.is_valid():
+		_tween_cierre.kill()
+	_tween_cierre = _velo_muerte.create_tween()
+	_tween_cierre.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_tween_cierre.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween_cierre.tween_method(_poner_cierre, desde, hasta, maxf(duracion, 0.01))
+
+
+func _poner_cierre(valor: float) -> void:
+	if _mat_cierre:
+		_mat_cierre.set_shader_parameter("cierre", valor)
+
+
+func _cerrar_pantalla_muerte() -> void:
+	_crear_pantalla_muerte()
+	_velo_muerte.modulate.a = 1.0
+	_poner_cierre(0.0)
+	_velo_muerte.visible = true
+	_animar_cierre(0.0, 1.0, minf(duracion_cierre_pantalla, duracion_muerte_video))
+
+
+func _abrir_pantalla_muerte() -> void:
+	if _velo_muerte == null or not is_instance_valid(_velo_muerte):
+		return
+	_animar_cierre(1.0, 0.0, duracion_abrir_pantalla)
+	_tween_cierre.finished.connect(func():
+		if is_instance_valid(_velo_muerte):
+			_velo_muerte.visible = false)
+
+
+## Sin vidas: la pantalla negra se desvanece para dejar ver la pantalla de derrota.
+func _desvanecer_pantalla_derrota() -> void:
+	if _velo_muerte == null or not is_instance_valid(_velo_muerte):
+		return
+	if _tween_cierre and _tween_cierre.is_valid():
+		_tween_cierre.kill()
+	_tween_cierre = _velo_muerte.create_tween()
+	_tween_cierre.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_tween_cierre.tween_property(_velo_muerte, "modulate:a", 0.0, 0.6)
+	_tween_cierre.finished.connect(func():
+		if is_instance_valid(_velo_muerte):
+			_velo_muerte.visible = false)
 
 
 func elegir_estado():

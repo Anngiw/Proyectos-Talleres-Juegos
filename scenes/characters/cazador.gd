@@ -42,6 +42,10 @@ var _punto_busqueda_fijo = Vector3.ZERO
 var _dir_ultimo_visto = Vector3.ZERO
 var _dir_evasion = Vector3.ZERO
 var _tiempo_evasion = 0.0
+var _espera_evasion = 0.0   # pausa antes de volver a intentar esquivar (evita el temblor)
+var _lado_evasion = 0.0     # lado que se eligio al esquivar (+1 / -1), se mantiene un rato
+var _t_lado = 0.0
+var _bloqueo_borde = 0.0    # mientras sea > 0 no avanza (frenado por borde)
 var busca = 0.0
 var tiempo_animacion = 0.0
 var _reloj_ataque = 0.0
@@ -170,6 +174,9 @@ func _physics_process(delta):
 	busca = maxf(busca - delta, 0.0)
 	_reloj_ataque = maxf(_reloj_ataque - delta, 0.0)
 	_tiempo_evasion = maxf(_tiempo_evasion - delta, 0.0)
+	_espera_evasion = maxf(_espera_evasion - delta, 0.0)
+	_t_lado = maxf(_t_lado - delta, 0.0)
+	_bloqueo_borde = maxf(_bloqueo_borde - delta, 0.0)
 	tiempo_animacion += delta
 
 	if not jugador or not is_instance_valid(jugador):
@@ -254,9 +261,55 @@ func _physics_process(delta):
 				var giro_inspeccion := sin(tiempo_animacion * 2.2) * 0.55
 				rotation.y = lerp_angle(rotation.y, ang_base + giro_inspeccion, 5.0 * delta)
 
+	_frenar_antes_del_vacio()
 	move_and_slide()
 	if is_on_floor():
 		_contener_en_radio_seguro()
+
+
+## Red de seguridad FINAL: sea cual sea el estado (patrullar, perseguir, buscar,
+## evadir...), si con la velocidad que lleva se quedaria sin roca adelante,
+## se detiene antes de llegar al borde.
+func _frenar_antes_del_vacio() -> void:
+	if not evitar_caer_bordes or not is_on_floor():
+		return
+	var vh := Vector3(velocity.x, 0.0, velocity.z)
+	var v := vh.length()
+	if v < 0.1:
+		return
+	var dir := vh / v
+	# Lo que avanzaria hasta frenar + un margen de seguridad.
+	var distancia := clampf(v * 0.12 + v * v / 90.0 + 0.5, distancia_sensor_borde, 2.5)
+	if _hay_suelo_en(global_position + dir * distancia) \
+			and _hay_suelo_en(global_position + dir * distancia * 0.5):
+		return
+	velocity.x = 0.0
+	velocity.z = 0.0
+	if _bloqueo_borde <= 0.0:
+		avance_bloqueado_por_borde()
+	_bloqueo_borde = 0.3
+
+
+func avance_bloqueado_por_borde() -> void:
+	_tiempo_evasion = 0.0
+	if estado == Estado.PATRULLAR and not puntos.is_empty():
+		indice = (indice + 1) % puntos.size()
+		reloj = espera
+	if anim and anim.has_animation("Idle") and anim.current_animation != "Idle":
+		anim.play("Idle")
+
+
+func _hay_suelo_en(pos: Vector3) -> bool:
+	var espacio := get_world_3d().direct_space_state
+	var desde := pos + Vector3(0.0, 0.4, 0.0)
+	var hasta := pos + Vector3(0.0, 0.4 - profundidad_sensor_borde, 0.0)
+	var mascara: int = collision_mask if collision_mask != 0 else 1
+	var consulta := PhysicsRayQueryParameters3D.create(desde, hasta, mascara, [get_rid()])
+	var r := espacio.intersect_ray(consulta)
+	if r.is_empty():
+		return false
+	# Otro personaje no cuenta como suelo.
+	return not (r.collider is CharacterBody3D)
 
 
 func _contener_en_radio_seguro() -> void:
@@ -391,10 +444,17 @@ func _hay_borde_o_fuera_de_rango(dir: Vector3) -> bool:
 		if not suelo_borde.is_colliding():
 			return true
 
+	# Misma mirada hacia adelante que la red de seguridad, para que ambas coincidan.
+	if evitar_caer_bordes and not _hay_suelo_en(global_position + dir_plana * 1.6):
+		return true
+
 	return false
 
 
 func ir_a(destino, vel_mov = rapidez, corriendo = false):
+	if _bloqueo_borde > 0.0 and is_on_floor():
+		frenar()
+		return
 	var hacia = destino - global_position
 	hacia.y = 0.0
 
@@ -413,18 +473,44 @@ func ir_a(destino, vel_mov = rapidez, corriendo = false):
 			frenar()
 			return
 
-		if is_on_wall() and _tiempo_evasion <= 0.0:
+		if is_on_wall() and _tiempo_evasion <= 0.0 and _espera_evasion <= 0.0:
 			var normal_fija := _obtener_normal_obstaculo_fijo()
 			if normal_fija != Vector3.ZERO:
 				var tangente_a := Vector3(-normal_fija.z, 0.0, normal_fija.x).normalized()
 				var tangente_b := -tangente_a
 				var cand_a: Vector3 = (tangente_a + dir * 0.45).normalized()
 				var cand_b: Vector3 = (tangente_b + dir * 0.45).normalized()
-				_dir_evasion = cand_a if cand_a.dot(dir) >= cand_b.dot(dir) else cand_b
-				_tiempo_evasion = 0.45
+				var a_primero: bool = cand_a.dot(dir) >= cand_b.dot(dir)
+				# Si ya esquivo hacia un lado hace poco, sigue por ese lado (sin zigzag).
+				if _t_lado > 0.0 and _lado_evasion != 0.0:
+					a_primero = _lado_evasion > 0.0
+				var primera: Vector3 = cand_a if a_primero else cand_b
+				var segunda: Vector3 = cand_b if a_primero else cand_a
+				var elegida := Vector3.ZERO
+				var elegida_es_a := false
+				if not _hay_borde_o_fuera_de_rango(primera):
+					elegida = primera
+					elegida_es_a = a_primero
+				elif not _hay_borde_o_fuera_de_rango(segunda):
+					elegida = segunda
+					elegida_es_a = not a_primero
+				if elegida != Vector3.ZERO:
+					_dir_evasion = elegida
+					_lado_evasion = 1.0 if elegida_es_a else -1.0
+					_t_lado = 1.5
+					_tiempo_evasion = 0.45
+				else:
+					# Pared junto al borde: no hay por donde esquivar, no insistir.
+					_espera_evasion = 0.5
 
 		if _tiempo_evasion > 0.0:
 			dir = _dir_evasion
+			# Antes la evasion ignoraba el borde y el cazador se tiraba a la lava.
+			if is_on_floor() and _hay_borde_o_fuera_de_rango(dir):
+				_tiempo_evasion = 0.0
+				_espera_evasion = 0.4
+				frenar()
+				return
 
 		velocity.x = move_toward(velocity.x, dir.x * vel_mov, vel_mov * 12.0 * get_physics_process_delta_time())
 		velocity.z = move_toward(velocity.z, dir.z * vel_mov, vel_mov * 12.0 * get_physics_process_delta_time())
