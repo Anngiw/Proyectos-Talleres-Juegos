@@ -44,7 +44,6 @@ signal reaparecio_en_baliza(pos: Vector3)
 
 @onready var audio_pasos: AudioStreamPlayer3D = $paso if has_node("paso") else null
 @onready var audio_salto: AudioStreamPlayer3D = $salto if has_node("salto") else null
-@onready var audio_muerte: AudioStreamPlayer3D = $muerte if has_node("muerte") else null
 var _tiempo_paso: float = 0.0
 @export var intervalo_caminar: float = 0.5
 @export var intervalo_correr: float = 0.28
@@ -80,6 +79,8 @@ var _radar_hud: Control = null
 
 func _ready() -> void:
 	add_to_group("jugador")
+	_preparar_input_daga()
+	call_deferred("_aviso_daga")
 	_capa_original = collision_layer
 	_mascara_original = collision_mask
 	if posicion_respaldo == Vector3.ZERO:
@@ -103,6 +104,7 @@ func _montar_esfera_radar() -> void:
 	if not is_inside_tree():
 		return
 	if not ResourceLoader.exists(RUTA_SCRIPT_ESFERA):
+		print("[radar_esfera] No se encontró el script en: ", RUTA_SCRIPT_ESFERA)
 		return
 	var script_esfera: Script = load(RUTA_SCRIPT_ESFERA) as Script
 	if script_esfera == null:
@@ -187,22 +189,20 @@ func _llamar_si_coincide(obj: Object, metodo: String, args: Array = []) -> bool:
 	return false
 
 
-func _notificar_derrota(motivo: String = "Te quedaste sin vidas") -> void:
+func _notificar_derrota() -> void:
 	var juego := get_tree().get_first_node_in_group("juego")
 	if juego == null and get_parent() and get_parent().has_node("Juego"):
 		juego = get_parent().get_node("Juego")
 	if juego:
-		if not _llamar_si_coincide(juego, "terminar", [false, motivo]):
-			if not _llamar_si_coincide(juego, "perder", [motivo]):
-				if not _llamar_si_coincide(juego, "fin_juego", [false, motivo]):
-					_llamar_si_coincide(juego, "game_over", [motivo])
+		if not _llamar_si_coincide(juego, "perder", []):
+			if not _llamar_si_coincide(juego, "fin_juego", [false]):
+				_llamar_si_coincide(juego, "game_over", [])
 
 	var pantallas := get_tree().root.find_child("Pantallas", true, false)
 	if pantallas:
-		if not _llamar_si_coincide(pantallas, "_on_terminado", [false, motivo]):
-			if not _llamar_si_coincide(pantallas, "mostrar_derrota", [motivo]):
-				if not _llamar_si_coincide(pantallas, "derrota", [motivo]):
-					_llamar_si_coincide(pantallas, "perder", [motivo])
+		if not _llamar_si_coincide(pantallas, "mostrar_derrota", []):
+			if not _llamar_si_coincide(pantallas, "derrota", []):
+				_llamar_si_coincide(pantallas, "perder", [])
 
 
 func _ubicar_en_baliza_inicial() -> void:
@@ -322,6 +322,8 @@ func _physics_process(delta):
 	elif has_node("Modelo"):
 		$Modelo.visible = true
 
+	_actualizar_daga(delta)
+
 	# --- Gravedad y salto ----------------------------------------------------
 	if not is_on_floor():
 		velocity.y -= gravedad * delta
@@ -364,6 +366,9 @@ func _physics_process(delta):
 	else:
 		_tiempo_paso = intervalo_caminar
 
+	# --- Esqueleto viejo borrado Control de Animaciones ----------------------------------------------
+	#_________________
+
 	move_and_slide()
 	var antes = estado
 	estado = elegir_estado()
@@ -379,82 +384,20 @@ func _physics_process(delta):
 
 func golpear(desde: Vector3) -> void:
 	golpeado.emit()
-	var nodo_vidas := _obtener_nodo_vidas()
-	if nodo_vidas != null and nodo_vidas.has_method("registrar_golpe"):
-		nodo_vidas.call("registrar_golpe", desde)
-	else:
-		morir(desde)
+	morir(desde)
 
 
 func quitar_vida(desde: Vector3 = Vector3.ZERO) -> void:
-	golpear(desde)
+	morir(desde)
 
 
 func perder_vida(desde: Vector3 = Vector3.ZERO) -> void:
-	golpear(desde)
+	morir(desde)
 
 
 func recibir_daño(_cantidad: float = 1.0, desde: Vector3 = Vector3.ZERO) -> void:
-	golpear(desde)
-
-
-func aplicar_efecto_golpe(desde: Vector3 = Vector3.ZERO, es_ultimo_golpe: bool = false) -> void:
-	if not is_inside_tree():
-		return
-	_muriendo = true
-	_emitio_repelido = false
-	_id_muerte += 1
-	_t_muerte_restante = duracion_muerte_video
-	_fase_dano = 0.0
-
-	if audio_muerte and audio_muerte.stream:
-		audio_muerte.pitch_scale = randf_range(0.95, 1.05)
-		audio_muerte.play()
-
-	control_activo = false
-	multiplicador = 0.0
-	avance = Vector3.ZERO
-	accion = ""
-	estado = Estado.MUERTO
-	ruido = RUIDO[estado]
-
-	collision_layer = 0
-	collision_mask = _mascara_original
-
-	var dir_atras := Vector3.ZERO
-	if desde != Vector3.ZERO:
-		dir_atras = Vector3(global_position.x - desde.x, 0.0, global_position.z - desde.z)
-	if dir_atras.length_squared() < 0.001:
-		dir_atras = -global_transform.basis.z
-	dir_atras = dir_atras.normalized()
-
-	empuje = dir_atras * fuerza_lanzar_atras
-	velocity = Vector3(empuje.x, impulso_lanzar_arriba, empuje.z)
-
-	_aplicar_destello_blanco(true)
-	animar()
-
-	if es_ultimo_golpe:
-		_resolver_muerte_video(_id_muerte)
-
-
-func finalizar_golpe_y_animar() -> void:
-	_muriendo = false
-	_t_muerte_restante = 0.0
-	_fase_dano = 0.0
-	empuje = Vector3.ZERO
-	accion = ""
-	multiplicador = 1.0
-	control_activo = true
-	collision_layer = _capa_original
-	collision_mask = _mascara_original
-	_aplicar_destello_blanco(false)
-	if has_node("Modelo"):
-		$Modelo.visible = true
-	estado = elegir_estado()
-	ruido = RUIDO[estado]
-	animar()
-	reaparecio_en_baliza.emit(global_position)
+	golpeado.emit()
+	morir(desde)
 
 
 func morir(desde: Vector3 = Vector3.ZERO) -> void:
@@ -466,10 +409,6 @@ func morir(desde: Vector3 = Vector3.ZERO) -> void:
 	var token_actual := _id_muerte
 	_t_muerte_restante = duracion_muerte_video
 	_fase_dano = 0.0
-
-	if audio_muerte and audio_muerte.stream and not audio_muerte.playing:
-		audio_muerte.pitch_scale = randf_range(0.95, 1.05)
-		audio_muerte.play()
 
 	vidas = maxi(0, vidas - 1)
 	var nodo_vidas := _obtener_nodo_vidas()
@@ -710,3 +649,90 @@ func _apretar(a):
 func _soltar(a):
 	if a != "" and InputMap.has_action(a):
 		Input.action_release(a)
+
+
+# ---------------------------------------------------------------------------
+# DAGA: F o clic izquierdo. Rompe lo que esté en el grupo "rompible"
+# (cajas que pueden esconder un elixir).
+# ---------------------------------------------------------------------------
+@export_group("Daga")
+@export var alcance_daga: float = 2.4
+@export var duracion_ataque: float = 0.42
+@export var momento_golpe: float = 0.14
+var _t_ataque := -1.0
+var _golpeo := false
+var _combo := false
+
+func _preparar_input_daga() -> void:
+	if not InputMap.has_action("atacar"):
+		InputMap.add_action("atacar")
+		var k := InputEventKey.new()
+		k.physical_keycode = KEY_F
+		InputMap.action_add_event("atacar", k)
+		var m := InputEventMouseButton.new()
+		m.button_index = MOUSE_BUTTON_LEFT
+		InputMap.action_add_event("atacar", m)
+
+
+func _actualizar_daga(delta: float) -> void:
+	if _t_ataque < 0.0:
+		if control_activo and Input.is_action_just_pressed("atacar"):
+			iniciar_ataque()
+		return
+	_t_ataque += delta
+	if not _golpeo and _t_ataque >= momento_golpe:
+		_golpeo = true
+		_golpe_daga()
+	if _t_ataque >= duracion_ataque:
+		_t_ataque = -1.0
+		accion = ""
+
+
+func iniciar_ataque() -> void:
+	if _t_ataque >= 0.0 or _muriendo or _muerto_definitivo:
+		return
+	_t_ataque = 0.0
+	_golpeo = false
+	_combo = not _combo
+	var nombre := "Dagger_Attack2" if _combo else "Dagger_Attack"
+	accion = nombre if (anim and anim.has_animation(nombre)) else ""
+	if anim and accion != "":
+		anim.speed_scale = maxf(0.5, anim.get_animation(nombre).length / duracion_ataque)
+		anim.play(nombre)
+		_ultima_accion = accion
+
+
+func _golpe_daga() -> void:
+	var frente := -global_transform.basis.z
+	frente.y = 0.0
+	frente = frente.normalized()
+	var centro := global_position + frente * (alcance_daga * 0.5) + Vector3(0, 0.9, 0)
+	for n in get_tree().get_nodes_in_group("rompible"):
+		if not (n is Node3D) or not is_instance_valid(n):
+			continue
+		var c: Vector3 = (n as Node3D).global_position + Vector3(0, 0.65, 0)
+		var d := c - (global_position + Vector3(0, 0.9, 0))
+		var plano := Vector2(d.x, d.z)
+		if plano.length() <= alcance_daga + 0.6 and absf(d.y) <= 1.8:
+			var cos_ang := 1.0 if plano.length() < 0.8 else frente.dot(Vector3(d.x, 0, d.z).normalized())
+			if cos_ang > 0.25 and n.has_method("golpeada"):
+				n.call("golpeada", global_position)
+
+
+func _aviso_daga() -> void:
+	if get_tree().get_nodes_in_group("rompible").is_empty():
+		return
+	var capa := CanvasLayer.new()
+	capa.layer = 20
+	var l := Label.new()
+	l.text = "F / clic: daga — rompe las cajas, una esconde el elixir"
+	l.add_theme_font_size_override("font_size", 22)
+	l.add_theme_color_override("font_color", Color(1, 0.8, 0.3))
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+	l.add_theme_constant_override("outline_size", 6)
+	l.position = Vector2(24, 80)
+	capa.add_child(l)
+	add_child(capa)
+	await get_tree().create_timer(9.0).timeout
+	if is_instance_valid(capa):
+		capa.queue_free()

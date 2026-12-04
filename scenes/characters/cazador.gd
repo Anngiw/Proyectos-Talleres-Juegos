@@ -17,6 +17,13 @@ enum Estado { PATRULLAR, ESPERAR, PERSEGUIR, ATACAR, BUSCAR }
 @export var cantidad_puntos_exploracion: int = 8
 @export var detectar_siempre_en_rango: bool = true
 
+@export_group("Seguridad de Borde y Caída")
+@export var evitar_caer_bordes: bool = true
+@export var distancia_sensor_borde: float = 0.9
+@export var profundidad_sensor_borde: float = 2.2
+@export var radio_max_plataforma: float = 0.0
+@export var bloquear_dano_en_caida: bool = true
+
 @export var ruta: Array[Vector3] = [
 	Vector3.ZERO,
 	Vector3(14, 0, 0),
@@ -39,17 +46,20 @@ var busca = 0.0
 var tiempo_animacion = 0.0
 var _reloj_ataque = 0.0
 var _pos_inicial = Vector3.ZERO
+var _esta_cayendo: bool = false
 
 @onready var anim = $Modelo/AnimationPlayer
 @onready var vision = $Vision
 @onready var luz_corporal = $LuzCorporal if has_node("LuzCorporal") else null
 @onready var laser = $laser if has_node("laser") else ($Laser if has_node("Laser") else null)
 
+var suelo_borde: RayCast3D = null
+
 
 func _ready():
 	_pos_inicial = global_position
 	jugador = get_tree().get_first_node_in_group("jugador")
-
+	_preparar_sensor_borde()
 	_construir_ruta_individual()
 
 	if luz_corporal:
@@ -61,6 +71,21 @@ func _ready():
 	if laser:
 		laser.visible = false
 		laser.light_energy = 0.0
+
+
+func _preparar_sensor_borde() -> void:
+	if has_node("SueloBorde") and get_node("SueloBorde") is RayCast3D:
+		suelo_borde = get_node("SueloBorde") as RayCast3D
+	else:
+		suelo_borde = RayCast3D.new()
+		suelo_borde.name = "SueloBorde"
+		add_child(suelo_borde)
+
+	suelo_borde.enabled = true
+	suelo_borde.collision_mask = collision_mask if collision_mask != 0 else 1
+	suelo_borde.position = Vector3(0.0, 0.4, -distancia_sensor_borde)
+	suelo_borde.target_position = Vector3(0.0, -profundidad_sensor_borde, 0.0)
+	suelo_borde.force_raycast_update()
 
 
 func _construir_ruta_individual() -> void:
@@ -89,22 +114,38 @@ func _construir_ruta_individual() -> void:
 		if m is Node3D:
 			validos.append(m.global_position)
 
+	var limite_radio: float = radio_max_plataforma if radio_max_plataforma > 0.5 else radio_exploracion_mapa
+
 	if not validos.is_empty():
 		var offset: int = absi(name.hash()) % validos.size()
 		for i in range(validos.size()):
 			var idx: int = (i + offset) % validos.size()
 			var base_p: Vector3 = validos[idx]
-			var variacion := Vector3(rng.randf_range(-4.0, 4.0), 0.0, rng.randf_range(-4.0, 4.0))
-			puntos.append(Vector3(base_p.x + variacion.x, _pos_inicial.y, base_p.z + variacion.z))
+			var variacion := Vector3(rng.randf_range(-3.0, 3.0), 0.0, rng.randf_range(-3.0, 3.0))
+			var candidato := Vector3(base_p.x + variacion.x, _pos_inicial.y, base_p.z + variacion.z)
+			if radio_max_plataforma > 0.5:
+				var offset_plano := Vector2(candidato.x - _pos_inicial.x, candidato.z - _pos_inicial.z)
+				if offset_plano.length() > radio_max_plataforma * 0.85:
+					offset_plano = offset_plano.normalized() * (radio_max_plataforma * 0.85)
+					candidato.x = _pos_inicial.x + offset_plano.x
+					candidato.z = _pos_inicial.z + offset_plano.y
+			puntos.append(candidato)
 	else:
 		for d in ruta:
 			var rotado: Vector3 = d.rotated(Vector3.UP, rng.randf_range(0.0, TAU))
-			puntos.append(Vector3(_pos_inicial.x + rotado.x, _pos_inicial.y, _pos_inicial.z + rotado.z))
+			var candidato := Vector3(_pos_inicial.x + rotado.x, _pos_inicial.y, _pos_inicial.z + rotado.z)
+			if radio_max_plataforma > 0.5:
+				var offset_plano := Vector2(candidato.x - _pos_inicial.x, candidato.z - _pos_inicial.z)
+				if offset_plano.length() > radio_max_plataforma * 0.85:
+					offset_plano = offset_plano.normalized() * (radio_max_plataforma * 0.85)
+					candidato.x = _pos_inicial.x + offset_plano.x
+					candidato.z = _pos_inicial.z + offset_plano.y
+			puntos.append(candidato)
 
 	var extra: int = maxi(4, cantidad_puntos_exploracion)
 	for i in range(extra):
 		var angulo: float = (TAU * float(i) / float(extra)) + rng.randf_range(-0.35, 0.35)
-		var dist: float = rng.randf_range(radio_exploracion_mapa * 0.45, radio_exploracion_mapa)
+		var dist: float = rng.randf_range(limite_radio * 0.35, limite_radio * 0.85)
 		var px: float = _pos_inicial.x + cos(angulo) * dist
 		var pz: float = _pos_inicial.z + sin(angulo) * dist
 		puntos.append(Vector3(px, _pos_inicial.y, pz))
@@ -122,6 +163,8 @@ func _preparar_punto_busqueda() -> void:
 func _physics_process(delta):
 	if not is_on_floor():
 		velocity.y -= 12.0 * delta
+
+	_esta_cayendo = not is_on_floor() and velocity.y < -0.15
 
 	reloj = maxf(reloj - delta, 0.0)
 	busca = maxf(busca - delta, 0.0)
@@ -147,6 +190,9 @@ func _physics_process(delta):
 				_dir_ultimo_visto = vh.normalized()
 
 	var nuevo = decidir(d, ve, en_baliza)
+	if bloquear_dano_en_caida and _esta_cayendo and nuevo == Estado.ATACAR:
+		nuevo = Estado.PERSEGUIR
+
 	if nuevo != estado:
 		estado = nuevo
 		_tiempo_evasion = 0.0
@@ -186,17 +232,19 @@ func _physics_process(delta):
 			if hacia_jug.length() > 0.05:
 				var ang_ataque = atan2(-hacia_jug.x, -hacia_jug.z)
 				rotation.y = lerp_angle(rotation.y, ang_ataque, 10.0 * delta)
-			if _reloj_ataque <= 0.0:
-				if anim and anim.current_animation != "Punch":
-					anim.play("Punch")
 
-				if jugador.has_method("recibir_daño"):
-					jugador.recibir_daño(100.0, global_position)
+			if not bloquear_dano_en_caida or is_on_floor():
+				if _reloj_ataque <= 0.0:
+					if anim and anim.current_animation != "Punch":
+						anim.play("Punch")
 
-				var anim_jugador = jugador.find_child("AnimationPlayer", true, false) as AnimationPlayer
-				if anim_jugador and anim_jugador.has_animation("Death"):
-					if anim_jugador.current_animation != "Death":
-						anim_jugador.play("Death")
+					if jugador.has_method("recibir_daño"):
+						jugador.recibir_daño(100.0, global_position)
+
+					var anim_jugador = jugador.find_child("AnimationPlayer", true, false) as AnimationPlayer
+					if anim_jugador and anim_jugador.has_animation("Death"):
+						if anim_jugador.current_animation != "Death":
+							anim_jugador.play("Death")
 		Estado.BUSCAR:
 			if distancia_a(_punto_busqueda_fijo) > 0.9:
 				ir_a(_punto_busqueda_fijo, rapidez * 0.95, false)
@@ -207,6 +255,20 @@ func _physics_process(delta):
 				rotation.y = lerp_angle(rotation.y, ang_base + giro_inspeccion, 5.0 * delta)
 
 	move_and_slide()
+	if is_on_floor():
+		_contener_en_radio_seguro()
+
+
+func _contener_en_radio_seguro() -> void:
+	if radio_max_plataforma <= 0.5:
+		return
+	var delta_xz := Vector2(global_position.x - _pos_inicial.x, global_position.z - _pos_inicial.z)
+	if delta_xz.length() > radio_max_plataforma:
+		var dir_dentro := delta_xz.normalized() * radio_max_plataforma
+		global_position.x = _pos_inicial.x + dir_dentro.x
+		global_position.z = _pos_inicial.z + dir_dentro.y
+		velocity.x = 0.0
+		velocity.z = 0.0
 
 
 func _calcular_objetivo_persecucion(d: float, vel_mov: float) -> Vector3:
@@ -225,7 +287,7 @@ func decidir(d, ve, en_baliza):
 			busca = tiempo_busqueda
 			return Estado.BUSCAR
 
-	if ve and d <= rango_ataque:
+	if ve and d <= rango_ataque and (not bloquear_dano_en_caida or is_on_floor()):
 		return Estado.ATACAR
 	if ve and d <= rango_vision:
 		return Estado.PERSEGUIR
@@ -306,12 +368,50 @@ func _obtener_normal_obstaculo_fijo() -> Vector3:
 	return Vector3.ZERO
 
 
+func _hay_borde_o_fuera_de_rango(dir: Vector3) -> bool:
+	var dir_plana := Vector3(dir.x, 0.0, dir.z)
+	if dir_plana.length_squared() < 0.0001:
+		return false
+	dir_plana = dir_plana.normalized()
+
+	if radio_max_plataforma > 0.5:
+		var sig_pos := global_position + dir_plana * (distancia_sensor_borde * 0.85)
+		var dist_centro := Vector2(sig_pos.x - _pos_inicial.x, sig_pos.z - _pos_inicial.z).length()
+		if dist_centro > radio_max_plataforma:
+			return true
+
+	if evitar_caer_bordes and suelo_borde:
+		suelo_borde.global_position = global_position + Vector3(
+			dir_plana.x * distancia_sensor_borde,
+			0.4,
+			dir_plana.z * distancia_sensor_borde
+		)
+		suelo_borde.target_position = Vector3(0.0, -profundidad_sensor_borde, 0.0)
+		suelo_borde.force_raycast_update()
+		if not suelo_borde.is_colliding():
+			return true
+
+	return false
+
+
 func ir_a(destino, vel_mov = rapidez, corriendo = false):
 	var hacia = destino - global_position
 	hacia.y = 0.0
 
 	if hacia.length() > 0.25:
 		var dir: Vector3 = hacia.normalized()
+
+		if is_on_floor() and _hay_borde_o_fuera_de_rango(dir):
+			if estado == Estado.PATRULLAR and not puntos.is_empty():
+				indice = (indice + 1) % puntos.size()
+				reloj = espera
+			elif estado == Estado.PERSEGUIR or estado == Estado.BUSCAR:
+				var hacia_centro := Vector3(_pos_inicial.x - global_position.x, 0.0, _pos_inicial.z - global_position.z)
+				if hacia_centro.length() > 0.4:
+					var ang_centro := atan2(-hacia_centro.x, -hacia_centro.z)
+					rotation.y = lerp_angle(rotation.y, ang_centro, 10.0 * get_physics_process_delta_time())
+			frenar()
+			return
 
 		if is_on_wall() and _tiempo_evasion <= 0.0:
 			var normal_fija := _obtener_normal_obstaculo_fijo()
